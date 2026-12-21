@@ -126,22 +126,19 @@
       <h2>Temps de jeu</h2>
       <label class="f">Durée max de la partie (heures)<input type="number" id="hours" min="0.5" step="0.25" inputmode="decimal"></label>
       <div style="height:10px"></div>
-      <div class="grid2">
-        <label class="f">Nombre de tours visé<input type="number" id="turns" min="1" max="28" step="1" inputmode="numeric"></label>
-        <label class="f">Poids de l'Alien<select id="aw">
+      <label class="f">Part de l'Alien par rapport à un Marine<select id="aw">
           <option value="1">× 1 (= Marine)</option>
           <option value="1.25">× 1,25</option>
-          <option value="1.5">× 1,5 conseillé</option>
+          <option value="1.5">× 1,5 (conseillé)</option>
           <option value="1.75">× 1,75</option>
           <option value="2">× 2</option>
         </select></label>
-      </div>
       <div class="split" id="split"></div>
     </div>
 
     <div class="card">
       <h2>Options</h2>
-      <div class="opt"><div>Sons<small>Bip à 10 s et à la fin du temps</small></div>
+      <div class="opt"><div>Sons<small>Bip à 5 min de la fin et quand le temps est épuisé</small></div>
         <label class="sw"><input type="checkbox" id="sound"><span></span></label></div>
       <div class="opt"><div>Écran toujours allumé<small>Si le navigateur le permet</small></div>
         <label class="sw"><input type="checkbox" id="wake"><span></span></label></div>
@@ -166,7 +163,7 @@
       <div class="clock" id="clock">0:00</div>
       <div class="hint" id="hint">Touchez pour démarrer</div>
       <div class="bank" id="bank"></div>
-      <div class="reserve"><span>Réserve</span><b id="reserve">0:00</b></div>
+      <div class="reserve"><span>Ce tour</span><b id="reserve">0:00</b></div>
       <div class="bar" id="bar"></div>
     </div>
 
@@ -211,7 +208,7 @@
       { name: 'Imperial Fists', color: '#e3b51c', role: 'marine' },
       { name: 'Alien',          color: '#7b3fbf', role: 'alien'  }
     ],
-    hours: 4, turns: 12, alienWeight: 1.5,
+    hours: 4, alienWeight: 1.5,
     sound: true, wake: true
   };
 
@@ -244,7 +241,6 @@
       row.querySelector('[type=text]').oninput  = e => { p.name = e.target.value || (p.role === 'alien' ? 'Alien' : 'Marine ' + (i + 1)); save(); };
       f.appendChild(row);
     });
-    $('turns').value = cfg.turns;
     $('aw').value = String(cfg.alienWeight);
     $('hours').value = cfg.hours;
     renderSplit();
@@ -252,13 +248,12 @@
     $('resumeBtn').classList.toggle('hidden', !(g && !g.finished));
   }
   function readSetup() {
-    cfg.turns       = Math.min(28, Math.max(1, parseInt($('turns').value) || 12));
     cfg.alienWeight = parseFloat($('aw').value) || 1.5;
     cfg.hours     = Math.max(0.25, parseFloat($('hours').value) || 4);
     cfg.sound = $('sound').checked; cfg.wake = $('wake').checked;
   }
-  ['hours','turns','aw','sound','wake'].forEach(id => $(id).addEventListener('change', () => { readSetup(); renderSplit(); save(); }));
-  ['hours','turns'].forEach(id => $(id).addEventListener('input', () => { readSetup(); renderSplit(); }));
+  ['hours','aw','sound','wake'].forEach(id => $(id).addEventListener('change', () => { readSetup(); renderSplit(); save(); }));
+  ['hours'].forEach(id => $(id).addEventListener('input', () => { readSetup(); renderSplit(); }));
 
   /* Répartition de la durée totale : chaque Marine pèse 1, l'Alien pèse « alienWeight » */
   const weight = i => cfg.players[i].role === 'alien' ? cfg.alienWeight : 1;
@@ -269,25 +264,21 @@
     return { banks: w.map(x => Math.round(total * x / sum)) };
   }
   function renderSplit() {
-    const { banks } = shares(), n = cfg.turns;
-    $('split').innerHTML = `Temps par tour : <b>Marine ≈ ${fmtLong(banks[0] / n)}</b> · <b>Alien ≈ ${fmtLong(banks[3] / n)}</b><br>
-      Réserve totale : Marine ${fmtLong(banks[0])} · Alien ${fmtLong(banks[3])}.<br>
-      Le temps conseillé se recalcule à chaque tour : finir vite donne plus de temps aux tours suivants, déborder en retire.`;
+    const { banks } = shares();
+    $('split').innerHTML = `Temps pour toute la soirée : <b>chaque Marine ${fmtLong(banks[0])}</b> · <b>Alien ${fmtLong(banks[3])}</b><br>
+      Comme une pendule d'échecs : le chrono d'un joueur ne tourne que pendant son tour. Pas de limite par tour, chacun gère son temps.`;
   }
 
   /* ---------- logique de partie ---------- */
-  const turnsLeft = () => Math.max(1, cfg.turns - g.turn + 1);
   const now = () => Date.now();
   const elapsed = () => g.elapsed + (g.running ? now() - g.startedAt : 0);
   const reserveLeft = () => g.bank[g.idx] - elapsed();              // temps total restant du joueur
-  const turnTarget = () => Math.max(0, Math.min(g.bank[g.idx] / turnsLeft() + g.extra, g.bank[g.idx]));
-  const turnLeft = () => turnTarget() - elapsed();                   // temps conseillé restant pour ce tour
   const totalPlayed = () => g.totals.reduce((a, b) => a + b, 0) + elapsed();
   const sessionLeft = () => cfg.hours * 3600000 - totalPlayed();
 
   function newGame() {
     g = { turn: 1, idx: 0, running: false, startedAt: 0, elapsed: 0, extra: 0,
-          bank: shares().banks, totals: [0,0,0,0], overs: [0,0,0,0], finished: false };
+          bank: shares().banks, init: shares().banks, totals: [0,0,0,0], overs: [0,0,0,0], finished: false };
     history = []; beeped10 = beeped0 = beepedR = false;
   }
   function snapshot() { history.push(JSON.stringify(Object.assign({}, g, { running: false, elapsed: elapsed() }))); }
@@ -333,6 +324,11 @@
     return h ? `${h} h ${String(m).padStart(2,'0')}` : `${m} min ${String(r).padStart(2,'0')}`;
   }
 
+  function fmtClock(ms) {
+    const neg = ms < 0, a = Math.abs(ms), s = neg ? Math.floor(a / 1000) : Math.ceil(a / 1000);
+    const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), r = s % 60, pad = x => String(x).padStart(2, '0');
+    return (neg ? '−' : '') + (h ? `${h}:${pad(m)}:${pad(r)}` : `${m}:${pad(r)}`);
+  }
   function fmtShort(ms) {
     const s = Math.floor(ms / 1000), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), r = s % 60;
     return h ? `${h}h${String(m).padStart(2,'0')}` : `${m}:${String(r).padStart(2,'0')}`;
@@ -341,26 +337,24 @@
     if (!g) return;
     const p = cfg.players[g.idx];
     document.documentElement.style.setProperty('--pc', p.color);
-    $('turnNum').textContent = g.turn + ' / ' + cfg.turns;
+    $('turnNum').textContent = g.turn;
     const sl = sessionLeft();
     $('left').textContent = sl > 0 ? 'reste ' + (sl >= 3600000 ? Math.floor(sl/3600000) + ' h ' + String(Math.floor(sl%3600000/60000)).padStart(2,'0') : Math.ceil(sl/60000) + ' min') : 'temps écoulé';
     $('left').className = 'left' + (sl <= 0 ? ' out' : sl < 15 * 60000 ? ' low' : '');
     $('who').textContent = p.role === 'alien' ? 'Joueur Alien' : 'Space Marine ' + (g.idx + 1);
     $('pname').textContent = p.name;
-    const tl = turnLeft(), rl = reserveLeft(), onRes = tl < 0 && rl >= 0, over = rl < 0;
-    // Gros chiffre : temps du tour tant qu'il en reste, puis la réserve, puis le dépassement
-    $('clock').textContent = tl >= 0 ? fmt(tl) : '+' + fmt(tl);
-    $('reserve').textContent = rl >= 0 ? fmtShort(rl) : '−' + fmtShort(-rl);
-    $('bar').style.width = (tl >= 0 ? Math.min(100, tl / Math.max(1, turnTarget()) * 100) : 0) + '%';
+    const rl = reserveLeft(), over = rl < 0, init = (g.init || g.bank)[g.idx];
+    // Gros chiffre : le temps qui reste au joueur pour toute la soirée
+    $('clock').textContent = fmtClock(rl);
+    $('reserve').textContent = fmtShort(elapsed());
+    $('bar').style.width = Math.max(0, Math.min(100, rl / Math.max(1, init) * 100)) + '%';
     const t = $('timer');
     t.classList.toggle('over', over);
-    t.classList.toggle('onres', onRes);
-    t.classList.toggle('empty', g.bank[g.idx] - elapsed() <= 0);
-    t.classList.toggle('warn', tl >= 0 && tl <= 10000);
+    t.classList.toggle('warn', !over && rl <= 5 * 60000);
     t.classList.toggle('paused', !g.running);
     $('hint').textContent = !g.running ? (g.elapsed > 0 ? 'En pause · touchez pour reprendre' : 'Touchez pour démarrer')
-      : over ? 'Réserve épuisée !' : onRes ? 'Temps du tour dépassé · on puise dans la réserve' : 'Touchez pour mettre en pause';
-    $('bank').textContent = g.extra > 0 ? `+${fmt(g.extra)} accordé ce tour` : '';
+      : over ? 'Temps épuisé !' : rl <= 5 * 60000 ? 'Moins de 5 minutes restantes' : 'Touchez pour mettre en pause';
+    $('bank').textContent = g.extra > 0 ? `+${fmt(g.extra)} accordé` : '';
     $('pauseBtn').textContent = g.running ? 'Pause' : (g.elapsed > 0 ? 'Reprendre' : 'Démarrer');
     $('undoBtn').disabled = !history.length; $('undoBtn').style.opacity = history.length ? 1 : .4;
 
@@ -377,9 +371,8 @@
 
   function loop() {
     if (g && g.running) {
-      const tl = turnLeft(), rl = reserveLeft();
-      if (cfg.sound && !beeped10 && tl <= 10000 && tl > 0) { beeped10 = true; beep(880, .1); }
-      if (!beeped0 && tl <= 0) { beeped0 = true; if (cfg.sound) beep(520, .2); }
+      const rl = reserveLeft();
+      if (!beeped10 && rl <= 5 * 60000 && rl > 0) { beeped10 = true; if (cfg.sound) { beep(660, .12); setTimeout(() => beep(660, .12), 200); } }
       if (!beepedR && rl <= 0) { beepedR = true; beeped0 = true; if (cfg.sound) { beep(440, .25); setTimeout(() => beep(440, .25), 320); setTimeout(() => beep(330, .5), 640); } try { navigator.vibrate && navigator.vibrate([300,150,300]); } catch(e){} }
       render();
     }
@@ -427,7 +420,7 @@
   $('pauseBtn').onclick = toggle;
   $('nextBtn').onclick = () => { unlockAudio(); nextTurn(); };
   $('undoBtn').onclick = undo;
-  $('plusBtn').onclick = () => { g.extra += 30000; g.bank[g.idx] += 30000; if (turnLeft() > 0) beeped0 = false; if (turnLeft() > 10000) beeped10 = false; if (reserveLeft() > 0) beepedR = false; save(); render(); };
+  $('plusBtn').onclick = () => { g.extra += 30000; g.bank[g.idx] += 30000; if (reserveLeft() > 5 * 60000) beeped10 = false; if (reserveLeft() > 0) beepedR = false; save(); render(); };
   $('endBtn').onclick = () => { if (confirm('Terminer la partie maintenant ?')) { g.totals[g.idx] += elapsed(); g.elapsed = 0; finish(); } };
   $('menuBtn').onclick = () => { pause(); renderSetup(); show('setup'); };
   $('againBtn').onclick = () => { newGame(); save(); showGame(); };
