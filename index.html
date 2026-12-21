@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Space Crusade">
+<meta name="theme-color" content="#0b0d12">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" href="icon.png">
+<title>Space Crusade – Timer</title>
+<style>
+  :root{
+    --bg:#0b0d12; --panel:#151922; --line:#262c3a; --text:#e8ecf3; --muted:#8a93a6;
+    --accent:#c9a54a; --danger:#e0453a; --ok:#3fbf7f;
+    --pc:#c9a54a; /* couleur du joueur actif */
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;}
+  body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    overscroll-behavior:none;user-select:none;-webkit-user-select:none}
+  .wrap{max-width:560px;margin:0 auto;padding:16px;min-height:100%;display:flex;flex-direction:column;gap:14px}
+  h1{font-size:15px;letter-spacing:.32em;text-transform:uppercase;color:var(--accent);margin:6px 0 0;text-align:center;font-weight:800}
+  .sub{text-align:center;color:var(--muted);font-size:13px;margin-top:-8px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px}
+  .card h2{font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted);margin:0 0 10px;font-weight:700}
+  .prow{display:flex;align-items:center;gap:10px;margin:8px 0}
+  .dot{width:14px;height:14px;border-radius:50%;flex:none;box-shadow:0 0 0 2px #0006 inset}
+  .prow .tag{font-size:11px;color:var(--muted);width:62px;flex:none;text-transform:uppercase;letter-spacing:.08em}
+  input[type=text],input[type=number]{width:100%;background:#0e1118;border:1px solid var(--line);color:var(--text);
+    border-radius:10px;padding:10px 12px;font-size:16px}
+  input[type=color]{width:36px;height:36px;border:none;background:none;padding:0;flex:none}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  label.f{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--muted)}
+  .opt{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 0;border-top:1px solid var(--line);font-size:15px}
+  .opt:first-of-type{border-top:none}
+  .opt small{display:block;color:var(--muted);font-size:12px;margin-top:2px}
+  .sw{position:relative;width:50px;height:30px;flex:none}
+  .sw input{opacity:0;width:0;height:0}
+  .sw span{position:absolute;inset:0;background:#2a3040;border-radius:30px;transition:.2s}
+  .sw span:before{content:"";position:absolute;width:24px;height:24px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.2s}
+  .sw input:checked+span{background:var(--ok)}
+  .sw input:checked+span:before{transform:translateX(20px)}
+  button{font:inherit;border:none;border-radius:12px;padding:14px 16px;font-size:16px;font-weight:700;cursor:pointer;color:var(--text);background:#232a38}
+  button:active{transform:scale(.98)}
+  .primary{background:var(--accent);color:#16120a}
+  .big{width:100%;padding:18px;font-size:18px;letter-spacing:.06em;text-transform:uppercase}
+  .hidden{display:none!important}
+
+  /* ----- écran de jeu ----- */
+  #game .wrap{gap:12px}
+  .topbar{display:flex;justify-content:space-between;align-items:center}
+  .turnbox{font-size:13px;letter-spacing:.2em;text-transform:uppercase;color:var(--muted)}
+  .turnbox b{color:var(--text);font-size:22px;letter-spacing:0;margin:0 2px}
+  .iconbtn{padding:10px 12px;font-size:14px;background:#1c2230}
+  .timer{position:relative;border-radius:22px;padding:22px 16px 20px;text-align:center;
+    background:linear-gradient(160deg,color-mix(in srgb,var(--pc) 34%,#0b0d12),#11141b 70%);
+    border:2px solid var(--pc);box-shadow:0 0 40px color-mix(in srgb,var(--pc) 25%,transparent);
+    flex:1;display:flex;flex-direction:column;justify-content:center;min-height:300px;cursor:pointer;overflow:hidden}
+  .timer .who{font-size:13px;letter-spacing:.24em;text-transform:uppercase;color:color-mix(in srgb,var(--pc) 70%,#fff)}
+  .timer .name{font-size:28px;font-weight:800;margin:4px 0 4px}
+  .timer .clock{font-size:min(26vw,128px);font-weight:800;font-variant-numeric:tabular-nums;line-height:1;letter-spacing:-.02em;margin:10px 0}
+  .timer .hint{font-size:14px;color:var(--muted);min-height:20px}
+  .timer .bank{font-size:13px;color:var(--muted);margin-top:4px;min-height:18px}
+  .timer.over .clock{color:var(--danger);animation:blink 1s steps(2) infinite}
+  .timer.warn .clock{color:#ffcf5a}
+  .timer.paused .clock{opacity:.55}
+  @keyframes blink{50%{opacity:.35}}
+  .bar{position:absolute;left:0;bottom:0;height:6px;background:var(--pc);transition:width .25s linear}
+  .controls{display:grid;grid-template-columns:1fr 2fr;gap:10px}
+  .controls button{padding:20px 10px;font-size:17px;text-transform:uppercase;letter-spacing:.05em}
+  #nextBtn{background:var(--pc);color:#0b0d12}
+  .order{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+  .chip{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:9px 6px;text-align:center;position:relative}
+  .chip .n{font-size:12px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .chip .t{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;margin-top:3px}
+  .chip .c{height:4px;border-radius:4px;margin-bottom:7px}
+  .chip.active{border-color:var(--text)}
+  .chip.done{opacity:.45}
+  .row3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+  .row3 button{font-size:13px;padding:12px 6px;background:#1a1f2b;color:var(--muted)}
+
+  /* ----- fin ----- */
+  table{width:100%;border-collapse:collapse;font-size:15px}
+  td{padding:10px 6px;border-top:1px solid var(--line)}
+  td.r{text-align:right;font-variant-numeric:tabular-nums}
+</style>
+</head>
+<body>
+
+<!-- ================= CONFIGURATION ================= -->
+<section id="setup">
+  <div class="wrap">
+    <h1>Space Crusade</h1>
+    <div class="sub">Chrono de tour · 3 Space Marines + 1 Alien</div>
+
+    <div class="card">
+      <h2>Joueurs (ordre de jeu)</h2>
+      <div id="playersForm"></div>
+    </div>
+
+    <div class="card">
+      <h2>Temps par tour</h2>
+      <div class="grid2">
+        <label class="f">Space Marine (min)<input type="number" id="mMin" min="0.5" step="0.5" inputmode="decimal"></label>
+        <label class="f">Alien (min)<input type="number" id="aMin" min="0.5" step="0.5" inputmode="decimal"></label>
+      </div>
+      <div style="height:10px"></div>
+      <label class="f">Nombre de tours de jeu<input type="number" id="maxT" min="1" step="1" inputmode="numeric"></label>
+    </div>
+
+    <div class="card">
+      <h2>Options</h2>
+      <div class="opt"><div>Reporter le temps non utilisé<small>Le temps restant d'un tour s'ajoute au tour suivant du même joueur</small></div>
+        <label class="sw"><input type="checkbox" id="carry"><span></span></label></div>
+      <div class="opt"><div>Sons<small>Bip à 10 s et à la fin du temps</small></div>
+        <label class="sw"><input type="checkbox" id="sound"><span></span></label></div>
+      <div class="opt"><div>Écran toujours allumé<small>Si le navigateur le permet</small></div>
+        <label class="sw"><input type="checkbox" id="wake"><span></span></label></div>
+    </div>
+
+    <button class="primary big" id="startBtn">Lancer la partie</button>
+    <button class="big hidden" id="resumeBtn">Reprendre la partie en cours</button>
+  </div>
+</section>
+
+<!-- ================= JEU ================= -->
+<section id="game" class="hidden">
+  <div class="wrap">
+    <div class="topbar">
+      <div class="turnbox">Tour <b id="turnNum">1</b> / <span id="turnMax">12</span></div>
+      <button class="iconbtn" id="menuBtn">☰ Réglages</button>
+    </div>
+
+    <div class="timer paused" id="timer">
+      <div class="who" id="who">Space Marine</div>
+      <div class="name" id="pname">—</div>
+      <div class="clock" id="clock">0:00</div>
+      <div class="hint" id="hint">Touchez pour démarrer</div>
+      <div class="bank" id="bank"></div>
+      <div class="bar" id="bar"></div>
+    </div>
+
+    <div class="controls">
+      <button id="pauseBtn">Pause</button>
+      <button id="nextBtn">Fin du tour ▸</button>
+    </div>
+
+    <div class="order" id="order"></div>
+
+    <div class="row3">
+      <button id="undoBtn">↶ Annuler</button>
+      <button id="plusBtn">+30 s</button>
+      <button id="endBtn">Terminer</button>
+    </div>
+  </div>
+</section>
+
+<!-- ================= FIN ================= -->
+<section id="end" class="hidden">
+  <div class="wrap">
+    <h1>Fin de partie</h1>
+    <div class="sub" id="endSub"></div>
+    <div class="card">
+      <h2>Temps joué</h2>
+      <table id="endTable"></table>
+    </div>
+    <button class="primary big" id="againBtn">Nouvelle partie</button>
+    <button class="big" id="backSetupBtn">Réglages</button>
+  </div>
+</section>
+
+<script>
+(() => {
+  const KEY = 'space-crusade-timer-v1';
+  const $ = id => document.getElementById(id);
+
+  const DEFAULTS = {
+    players: [
+      { name: 'Blood Angels',   color: '#c62828', role: 'marine' },
+      { name: 'Ultramarines',   color: '#1e63d6', role: 'marine' },
+      { name: 'Imperial Fists', color: '#e3b51c', role: 'marine' },
+      { name: 'Alien',          color: '#7b3fbf', role: 'alien'  }
+    ],
+    marineSec: 180, alienSec: 240, maxTurns: 12,
+    carry: false, sound: true, wake: true
+  };
+
+  let cfg = structuredClone(DEFAULTS);
+  let g = null;          // état de partie
+  let history = [];      // pour « Annuler »
+  let tick = null, wakeLock = null, audio = null;
+  let beeped10 = false, beeped0 = false;
+
+  /* ---------- stockage (protégé) ---------- */
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify({ cfg, g, history: history.slice(-40) })); } catch (e) {}
+  }
+  function load() {
+    try {
+      const d = JSON.parse(localStorage.getItem(KEY) || 'null');
+      if (d && d.cfg) { cfg = Object.assign(structuredClone(DEFAULTS), d.cfg); g = d.g || null; history = d.history || []; }
+    } catch (e) {}
+  }
+
+  /* ---------- réglages ---------- */
+  function renderSetup() {
+    const f = $('playersForm'); f.innerHTML = '';
+    cfg.players.forEach((p, i) => {
+      const row = document.createElement('div'); row.className = 'prow';
+      row.innerHTML = `<span class="tag">${p.role === 'alien' ? 'Alien' : 'Marine ' + (i + 1)}</span>
+        <input type="color" value="${p.color}">
+        <input type="text" value="${p.name.replace(/"/g, '&quot;')}" maxlength="24">`;
+      row.querySelector('[type=color]').oninput = e => { p.color = e.target.value; save(); };
+      row.querySelector('[type=text]').oninput  = e => { p.name = e.target.value || (p.role === 'alien' ? 'Alien' : 'Marine ' + (i + 1)); save(); };
+      f.appendChild(row);
+    });
+    $('mMin').value = cfg.marineSec / 60;
+    $('aMin').value = cfg.alienSec / 60;
+    $('maxT').value = cfg.maxTurns;
+    $('carry').checked = cfg.carry; $('sound').checked = cfg.sound; $('wake').checked = cfg.wake;
+    $('resumeBtn').classList.toggle('hidden', !(g && !g.finished));
+  }
+  function readSetup() {
+    cfg.marineSec = Math.max(10, Math.round((parseFloat($('mMin').value) || 3) * 60));
+    cfg.alienSec  = Math.max(10, Math.round((parseFloat($('aMin').value) || 4) * 60));
+    cfg.maxTurns  = Math.max(1, parseInt($('maxT').value) || 12);
+    cfg.carry = $('carry').checked; cfg.sound = $('sound').checked; cfg.wake = $('wake').checked;
+  }
+  ['mMin','aMin','maxT','carry','sound','wake'].forEach(id => $(id).addEventListener('change', () => { readSetup(); save(); }));
+
+  /* ---------- logique de partie ---------- */
+  const base = i => (cfg.players[i].role === 'alien' ? cfg.alienSec : cfg.marineSec) * 1000;
+  const now = () => Date.now();
+  const elapsed = () => g.elapsed + (g.running ? now() - g.startedAt : 0);
+  const allowed = () => base(g.idx) + g.bank[g.idx] + g.extra;
+  const remaining = () => allowed() - elapsed();
+
+  function newGame() {
+    g = { turn: 1, idx: 0, running: false, startedAt: 0, elapsed: 0, extra: 0,
+          bank: [0,0,0,0], totals: [0,0,0,0], overs: [0,0,0,0], finished: false };
+    history = []; beeped10 = beeped0 = false;
+  }
+  function snapshot() { history.push(JSON.stringify(Object.assign({}, g, { running: false, elapsed: elapsed() }))); }
+
+  function start() { if (g.running || g.finished) return; unlockAudio(); g.running = true; g.startedAt = now(); requestWake(); save(); render(); }
+  function pause() { if (!g.running) return; g.elapsed = elapsed(); g.running = false; save(); render(); }
+  function toggle() { g.running ? pause() : start(); }
+
+  function nextTurn() {
+    if (g.finished) return;
+    snapshot();
+    const used = elapsed(), left = allowed() - used;
+    g.totals[g.idx] += used;
+    if (left < 0) g.overs[g.idx] += -left;
+    g.bank[g.idx] = cfg.carry ? Math.max(0, left) : 0;
+    const wasRunning = g.running;
+    g.idx++; g.elapsed = 0; g.extra = 0; beeped10 = beeped0 = false;
+    if (g.idx >= cfg.players.length) { g.idx = 0; g.turn++; }
+    if (g.turn > cfg.maxTurns) { finish(); return; }
+    g.running = wasRunning; g.startedAt = now();
+    if (wasRunning) beep(660, .12);
+    save(); render();
+  }
+  function undo() {
+    if (!history.length) return;
+    if (!confirm('Revenir au joueur précédent ?')) return;
+    g = JSON.parse(history.pop()); g.running = false; beeped10 = beeped0 = true;
+    save(); render();
+  }
+  function finish() {
+    if (g.running) { g.elapsed = elapsed(); g.running = false; }
+    g.finished = true; releaseWake(); save(); showEnd();
+  }
+
+  /* ---------- affichage ---------- */
+  function fmt(ms, signed) {
+    const neg = ms < 0; let s = Math.ceil(Math.abs(ms) / 1000);
+    if (neg) s = Math.floor(Math.abs(ms) / 1000);
+    const m = Math.floor(s / 60), r = s % 60;
+    return (neg && signed ? '−' : '') + m + ':' + String(r).padStart(2, '0');
+  }
+  function fmtLong(ms) {
+    const s = Math.round(ms / 1000), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), r = s % 60;
+    return h ? `${h} h ${String(m).padStart(2,'0')}` : `${m} min ${String(r).padStart(2,'0')}`;
+  }
+
+  function fmtShort(ms) {
+    const s = Math.floor(ms / 1000), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), r = s % 60;
+    return h ? `${h}h${String(m).padStart(2,'0')}` : `${m}:${String(r).padStart(2,'0')}`;
+  }
+  function render() {
+    if (!g) return;
+    const p = cfg.players[g.idx];
+    document.documentElement.style.setProperty('--pc', p.color);
+    $('turnNum').textContent = g.turn; $('turnMax').textContent = cfg.maxTurns;
+    $('who').textContent = p.role === 'alien' ? 'Joueur Alien' : 'Space Marine ' + (g.idx + 1);
+    $('pname').textContent = p.name;
+    const rem = remaining(), tot = allowed();
+    $('clock').textContent = fmt(rem, true);
+    $('bar').style.width = Math.max(0, Math.min(100, rem / tot * 100)) + '%';
+    const t = $('timer');
+    t.classList.toggle('over', rem < 0);
+    t.classList.toggle('warn', rem >= 0 && rem <= 10000);
+    t.classList.toggle('paused', !g.running);
+    $('hint').textContent = g.running ? (rem < 0 ? 'Temps dépassé !' : 'Touchez pour mettre en pause')
+                                      : (g.elapsed > 0 ? 'En pause · touchez pour reprendre' : 'Touchez pour démarrer');
+    const bonus = g.bank[g.idx] + g.extra;
+    $('bank').textContent = bonus > 0 ? `dont +${fmt(bonus)} de bonus` : '';
+    $('pauseBtn').textContent = g.running ? 'Pause' : (g.elapsed > 0 ? 'Reprendre' : 'Démarrer');
+    $('undoBtn').disabled = !history.length; $('undoBtn').style.opacity = history.length ? 1 : .4;
+
+    const o = $('order'); o.innerHTML = '';
+    cfg.players.forEach((pl, i) => {
+      const tt = g.totals[i] + (i === g.idx ? elapsed() : 0);
+      const c = document.createElement('div');
+      c.className = 'chip' + (i === g.idx ? ' active' : '') + (i < g.idx ? ' done' : '');
+      c.innerHTML = `<div class="c" style="background:${pl.color}"></div><div class="n"></div><div class="t">${fmtShort(tt)}</div>`;
+      c.querySelector('.n').textContent = pl.name;
+      o.appendChild(c);
+    });
+  }
+
+  function loop() {
+    if (g && g.running) {
+      const rem = remaining();
+      if (cfg.sound && !beeped10 && rem <= 10000 && rem > 0) { beeped10 = true; beep(880, .1); }
+      if (!beeped0 && rem <= 0) { beeped0 = true; if (cfg.sound) { beep(440, .25); setTimeout(() => beep(440, .25), 320); setTimeout(() => beep(330, .5), 640); } try { navigator.vibrate && navigator.vibrate([300,150,300]); } catch(e){} }
+      render();
+    }
+  }
+
+  function show(id) { ['setup','game','end'].forEach(s => $(s).classList.toggle('hidden', s !== id)); window.scrollTo(0,0); }
+  function showGame() { show('game'); render(); if (g.running) requestWake(); }
+  function showEnd() {
+    show('end');
+    const total = g.totals.reduce((a, b) => a + b, 0);
+    $('endSub').textContent = `${Math.min(g.turn, cfg.maxTurns)} tour(s) · durée de jeu ${fmtLong(total)}`;
+    $('endTable').innerHTML = cfg.players.map((p, i) =>
+      `<tr><td><span class="dot" style="display:inline-block;vertical-align:-2px;margin-right:8px;background:${p.color}"></span>${p.name.replace(/</g,'&lt;')}</td>
+       <td class="r">${fmtLong(g.totals[i])}${g.overs[i] > 1000 ? `<br><small style="color:var(--danger)">dépassement ${fmtLong(g.overs[i])}</small>` : ''}</td></tr>`).join('');
+  }
+
+  /* ---------- son & écran ---------- */
+  function unlockAudio() {
+    try { if (!audio) audio = new (window.AudioContext || window.webkitAudioContext)(); if (audio.state === 'suspended') audio.resume(); } catch (e) {}
+  }
+  function beep(freq, dur) {
+    if (!cfg.sound || !audio) return;
+    try {
+      const o = audio.createOscillator(), v = audio.createGain();
+      o.type = 'square'; o.frequency.value = freq; v.gain.value = .08;
+      o.connect(v); v.connect(audio.destination);
+      o.start(); v.gain.exponentialRampToValueAtTime(.0001, audio.currentTime + dur); o.stop(audio.currentTime + dur + .02);
+    } catch (e) {}
+  }
+  async function requestWake() {
+    if (!cfg.wake || wakeLock || !('wakeLock' in navigator)) return;
+    try { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => wakeLock = null); } catch (e) {}
+  }
+  function releaseWake() { try { wakeLock && wakeLock.release(); } catch (e) {} wakeLock = null; }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && g && g.running) requestWake(); });
+
+  /* ---------- boutons ---------- */
+  $('startBtn').onclick = () => {
+    readSetup();
+    if (g && !g.finished && (g.turn > 1 || g.idx > 0 || g.elapsed > 0) && !confirm('Une partie est en cours. En commencer une nouvelle ?')) return;
+    newGame(); save(); unlockAudio(); showGame();
+  };
+  $('resumeBtn').onclick = () => { readSetup(); save(); unlockAudio(); showGame(); };
+  $('timer').onclick = toggle;
+  $('pauseBtn').onclick = toggle;
+  $('nextBtn').onclick = () => { unlockAudio(); nextTurn(); };
+  $('undoBtn').onclick = undo;
+  $('plusBtn').onclick = () => { g.extra += 30000; if (remaining() > 0) beeped0 = false; if (remaining() > 10000) beeped10 = false; save(); render(); };
+  $('endBtn').onclick = () => { if (confirm('Terminer la partie maintenant ?')) { g.totals[g.idx] += elapsed(); g.elapsed = 0; finish(); } };
+  $('menuBtn').onclick = () => { pause(); renderSetup(); show('setup'); };
+  $('againBtn').onclick = () => { newGame(); save(); showGame(); };
+  $('backSetupBtn').onclick = () => { renderSetup(); show('setup'); };
+
+  /* ---------- démarrage ---------- */
+  load();
+  renderSetup();
+  if (g && g.finished) showEnd();
+  else if (g && (g.turn > 1 || g.idx > 0 || g.elapsed > 0 || g.running)) showGame();
+  else show('setup');
+  tick = setInterval(loop, 200);
+})();
+</script>
+</body>
+</html>
