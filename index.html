@@ -67,8 +67,18 @@
   .timer .bank{font-size:13px;color:var(--muted);margin-top:4px;min-height:18px}
   .timer.over .clock{color:var(--danger);animation:blink 1s steps(2) infinite}
   .timer.warn .clock{color:#ffcf5a}
+  .timer.over .reserve b{color:var(--danger)}
   .timer.paused .clock{opacity:.55}
   @keyframes blink{50%{opacity:.35}}
+  .split{margin-top:12px;font-size:13px;color:var(--muted);line-height:1.5}
+  .split b{color:var(--text)}
+  .left{margin-left:10px;padding:4px 9px;border-radius:20px;background:#1c2230;color:var(--text);letter-spacing:.04em;font-size:12px}
+  .left.low{background:#4a3410;color:#ffcf5a} .left.out{background:#4a1612;color:#ff8a80}
+  .reserve{margin:14px auto 0;display:inline-flex;gap:10px;align-items:baseline;padding:8px 16px;border-radius:30px;background:#0007;align-self:center}
+  .reserve span{font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted)}
+  .reserve b{font-size:24px;font-variant-numeric:tabular-nums}
+  .timer.onres .clock{color:#ffa94d}
+  .timer.empty .reserve b{color:var(--danger)}
   .bar{position:absolute;left:0;bottom:0;height:6px;background:var(--pc);transition:width .25s linear}
   .controls{display:grid;grid-template-columns:1fr 2fr;gap:10px}
   .controls button{padding:20px 10px;font-size:17px;text-transform:uppercase;letter-spacing:.05em}
@@ -95,7 +105,7 @@
 <section id="setup">
   <div class="wrap">
     <h1>Space Crusade</h1>
-    <div class="sub">Chrono de tour · 3 Space Marines + 1 Alien</div>
+    <div class="sub">Chrono de partie · 3 Space Marines + 1 Alien</div>
 
     <div class="card">
       <h2>Joueurs (ordre de jeu)</h2>
@@ -103,19 +113,18 @@
     </div>
 
     <div class="card">
-      <h2>Temps par tour</h2>
-      <div class="grid2">
-        <label class="f">Space Marine (min)<input type="number" id="mMin" min="0.5" step="0.5" inputmode="decimal"></label>
-        <label class="f">Alien (min)<input type="number" id="aMin" min="0.5" step="0.5" inputmode="decimal"></label>
-      </div>
+      <h2>Temps de jeu</h2>
+      <label class="f">Durée max de la partie (heures)<input type="number" id="hours" min="0.5" step="0.25" inputmode="decimal"></label>
       <div style="height:10px"></div>
-      <label class="f">Nombre de tours de jeu<input type="number" id="maxT" min="1" step="1" inputmode="numeric"></label>
+      <div class="grid2">
+        <label class="f">Tour Marine conseillé (min)<input type="number" id="mMin" min="0.5" step="0.5" inputmode="decimal"></label>
+        <label class="f">Tour Alien conseillé (min)<input type="number" id="aMin" min="0.5" step="0.5" inputmode="decimal"></label>
+      </div>
+      <div class="split" id="split"></div>
     </div>
 
     <div class="card">
       <h2>Options</h2>
-      <div class="opt"><div>Reporter le temps non utilisé<small>Le temps restant d'un tour s'ajoute au tour suivant du même joueur</small></div>
-        <label class="sw"><input type="checkbox" id="carry"><span></span></label></div>
       <div class="opt"><div>Sons<small>Bip à 10 s et à la fin du temps</small></div>
         <label class="sw"><input type="checkbox" id="sound"><span></span></label></div>
       <div class="opt"><div>Écran toujours allumé<small>Si le navigateur le permet</small></div>
@@ -131,7 +140,7 @@
 <section id="game" class="hidden">
   <div class="wrap">
     <div class="topbar">
-      <div class="turnbox">Tour <b id="turnNum">1</b> / <span id="turnMax">12</span></div>
+      <div class="turnbox">Tour <b id="turnNum">1</b> <span class="left" id="left"></span></div>
       <button class="iconbtn" id="menuBtn">☰ Réglages</button>
     </div>
 
@@ -141,6 +150,7 @@
       <div class="clock" id="clock">0:00</div>
       <div class="hint" id="hint">Touchez pour démarrer</div>
       <div class="bank" id="bank"></div>
+      <div class="reserve"><span>Réserve</span><b id="reserve">0:00</b></div>
       <div class="bar" id="bar"></div>
     </div>
 
@@ -165,7 +175,7 @@
     <h1>Fin de partie</h1>
     <div class="sub" id="endSub"></div>
     <div class="card">
-      <h2>Temps joué</h2>
+      <h2>Temps joué par joueur</h2>
       <table id="endTable"></table>
     </div>
     <button class="primary big" id="againBtn">Nouvelle partie</button>
@@ -175,7 +185,7 @@
 
 <script>
 (() => {
-  const KEY = 'space-crusade-timer-v1';
+  const KEY = 'space-crusade-timer-v2';
   const $ = id => document.getElementById(id);
 
   const DEFAULTS = {
@@ -185,15 +195,15 @@
       { name: 'Imperial Fists', color: '#e3b51c', role: 'marine' },
       { name: 'Alien',          color: '#7b3fbf', role: 'alien'  }
     ],
-    marineSec: 180, alienSec: 240, maxTurns: 12,
-    carry: false, sound: true, wake: true
+    hours: 4, marineSec: 180, alienSec: 240,
+    sound: true, wake: true
   };
 
   let cfg = structuredClone(DEFAULTS);
   let g = null;          // état de partie
   let history = [];      // pour « Annuler »
   let tick = null, wakeLock = null, audio = null;
-  let beeped10 = false, beeped0 = false;
+  let beeped10 = false, beeped0 = false, beepedR = false;
 
   /* ---------- stockage (protégé) ---------- */
   function save() {
@@ -220,29 +230,47 @@
     });
     $('mMin').value = cfg.marineSec / 60;
     $('aMin').value = cfg.alienSec / 60;
-    $('maxT').value = cfg.maxTurns;
-    $('carry').checked = cfg.carry; $('sound').checked = cfg.sound; $('wake').checked = cfg.wake;
+    $('hours').value = cfg.hours;
+    renderSplit();
+    $('sound').checked = cfg.sound; $('wake').checked = cfg.wake;
     $('resumeBtn').classList.toggle('hidden', !(g && !g.finished));
   }
   function readSetup() {
     cfg.marineSec = Math.max(10, Math.round((parseFloat($('mMin').value) || 3) * 60));
     cfg.alienSec  = Math.max(10, Math.round((parseFloat($('aMin').value) || 4) * 60));
-    cfg.maxTurns  = Math.max(1, parseInt($('maxT').value) || 12);
-    cfg.carry = $('carry').checked; cfg.sound = $('sound').checked; cfg.wake = $('wake').checked;
+    cfg.hours     = Math.max(0.25, parseFloat($('hours').value) || 4);
+    cfg.sound = $('sound').checked; cfg.wake = $('wake').checked;
   }
-  ['mMin','aMin','maxT','carry','sound','wake'].forEach(id => $(id).addEventListener('change', () => { readSetup(); save(); }));
+  ['hours','mMin','aMin','sound','wake'].forEach(id => $(id).addEventListener('change', () => { readSetup(); renderSplit(); save(); }));
+  ['hours','mMin','aMin'].forEach(id => $(id).addEventListener('input', () => { readSetup(); renderSplit(); }));
+
+  /* Répartition des 4 h : proportionnelle au temps de tour conseillé de chacun */
+  function shares() {
+    const pace = cfg.players.map((p, i) => base(i));
+    const round = pace.reduce((a, b) => a + b, 0);
+    const total = cfg.hours * 3600000;
+    return { banks: pace.map(x => Math.round(total * x / round)), rounds: total / round };
+  }
+  function renderSplit() {
+    const { banks, rounds } = shares();
+    $('split').innerHTML = `Réserve de chaque <b>Marine : ${fmtLong(banks[0])}</b> · <b>Alien : ${fmtLong(banks[3])}</b><br>
+      Au rythme conseillé, ça fait environ <b>${Math.floor(rounds)} tours</b>. Un tour plus court garde le temps en réserve, un tour plus long puise dedans.`;
+  }
 
   /* ---------- logique de partie ---------- */
   const base = i => (cfg.players[i].role === 'alien' ? cfg.alienSec : cfg.marineSec) * 1000;
   const now = () => Date.now();
   const elapsed = () => g.elapsed + (g.running ? now() - g.startedAt : 0);
-  const allowed = () => base(g.idx) + g.bank[g.idx] + g.extra;
-  const remaining = () => allowed() - elapsed();
+  const reserveLeft = () => g.bank[g.idx] - elapsed();              // temps total restant du joueur
+  const turnTarget = () => Math.min(base(g.idx) + g.extra, Math.max(0, g.bank[g.idx]));
+  const turnLeft = () => turnTarget() - elapsed();                   // temps conseillé restant pour ce tour
+  const totalPlayed = () => g.totals.reduce((a, b) => a + b, 0) + elapsed();
+  const sessionLeft = () => cfg.hours * 3600000 - totalPlayed();
 
   function newGame() {
     g = { turn: 1, idx: 0, running: false, startedAt: 0, elapsed: 0, extra: 0,
-          bank: [0,0,0,0], totals: [0,0,0,0], overs: [0,0,0,0], finished: false };
-    history = []; beeped10 = beeped0 = false;
+          bank: shares().banks, totals: [0,0,0,0], overs: [0,0,0,0], finished: false };
+    history = []; beeped10 = beeped0 = beepedR = false;
   }
   function snapshot() { history.push(JSON.stringify(Object.assign({}, g, { running: false, elapsed: elapsed() }))); }
 
@@ -253,14 +281,13 @@
   function nextTurn() {
     if (g.finished) return;
     snapshot();
-    const used = elapsed(), left = allowed() - used;
+    const used = elapsed(), before = g.bank[g.idx];
     g.totals[g.idx] += used;
-    if (left < 0) g.overs[g.idx] += -left;
-    g.bank[g.idx] = cfg.carry ? Math.max(0, left) : 0;
+    g.bank[g.idx] = before - used;
+    if (g.bank[g.idx] < 0) g.overs[g.idx] += -g.bank[g.idx] - Math.max(0, -before);
     const wasRunning = g.running;
-    g.idx++; g.elapsed = 0; g.extra = 0; beeped10 = beeped0 = false;
+    g.idx++; g.elapsed = 0; g.extra = 0; beeped10 = beeped0 = beepedR = false;
     if (g.idx >= cfg.players.length) { g.idx = 0; g.turn++; }
-    if (g.turn > cfg.maxTurns) { finish(); return; }
     g.running = wasRunning; g.startedAt = now();
     if (wasRunning) beep(660, .12);
     save(); render();
@@ -268,7 +295,7 @@
   function undo() {
     if (!history.length) return;
     if (!confirm('Revenir au joueur précédent ?')) return;
-    g = JSON.parse(history.pop()); g.running = false; beeped10 = beeped0 = true;
+    g = JSON.parse(history.pop()); g.running = false; beeped10 = beeped0 = beepedR = true;
     save(); render();
   }
   function finish() {
@@ -296,20 +323,26 @@
     if (!g) return;
     const p = cfg.players[g.idx];
     document.documentElement.style.setProperty('--pc', p.color);
-    $('turnNum').textContent = g.turn; $('turnMax').textContent = cfg.maxTurns;
+    $('turnNum').textContent = g.turn;
+    const sl = sessionLeft();
+    $('left').textContent = sl > 0 ? 'reste ' + (sl >= 3600000 ? Math.floor(sl/3600000) + ' h ' + String(Math.floor(sl%3600000/60000)).padStart(2,'0') : Math.ceil(sl/60000) + ' min') : 'temps écoulé';
+    $('left').className = 'left' + (sl <= 0 ? ' out' : sl < 15 * 60000 ? ' low' : '');
     $('who').textContent = p.role === 'alien' ? 'Joueur Alien' : 'Space Marine ' + (g.idx + 1);
     $('pname').textContent = p.name;
-    const rem = remaining(), tot = allowed();
-    $('clock').textContent = fmt(rem, true);
-    $('bar').style.width = Math.max(0, Math.min(100, rem / tot * 100)) + '%';
+    const tl = turnLeft(), rl = reserveLeft(), onRes = tl < 0 && rl >= 0, over = rl < 0;
+    // Gros chiffre : temps du tour tant qu'il en reste, puis la réserve, puis le dépassement
+    $('clock').textContent = tl >= 0 ? fmt(tl) : '+' + fmt(tl);
+    $('reserve').textContent = rl >= 0 ? fmtShort(rl) : '−' + fmtShort(-rl);
+    $('bar').style.width = (tl >= 0 ? Math.min(100, tl / Math.max(1, turnTarget()) * 100) : 0) + '%';
     const t = $('timer');
-    t.classList.toggle('over', rem < 0);
-    t.classList.toggle('warn', rem >= 0 && rem <= 10000);
+    t.classList.toggle('over', over);
+    t.classList.toggle('onres', onRes);
+    t.classList.toggle('empty', g.bank[g.idx] - elapsed() <= 0);
+    t.classList.toggle('warn', tl >= 0 && tl <= 10000);
     t.classList.toggle('paused', !g.running);
-    $('hint').textContent = g.running ? (rem < 0 ? 'Temps dépassé !' : 'Touchez pour mettre en pause')
-                                      : (g.elapsed > 0 ? 'En pause · touchez pour reprendre' : 'Touchez pour démarrer');
-    const bonus = g.bank[g.idx] + g.extra;
-    $('bank').textContent = bonus > 0 ? `dont +${fmt(bonus)} de bonus` : '';
+    $('hint').textContent = !g.running ? (g.elapsed > 0 ? 'En pause · touchez pour reprendre' : 'Touchez pour démarrer')
+      : over ? 'Réserve épuisée !' : onRes ? 'Temps du tour dépassé · on puise dans la réserve' : 'Touchez pour mettre en pause';
+    $('bank').textContent = g.extra > 0 ? `+${fmt(g.extra)} accordé ce tour` : '';
     $('pauseBtn').textContent = g.running ? 'Pause' : (g.elapsed > 0 ? 'Reprendre' : 'Démarrer');
     $('undoBtn').disabled = !history.length; $('undoBtn').style.opacity = history.length ? 1 : .4;
 
@@ -326,9 +359,10 @@
 
   function loop() {
     if (g && g.running) {
-      const rem = remaining();
-      if (cfg.sound && !beeped10 && rem <= 10000 && rem > 0) { beeped10 = true; beep(880, .1); }
-      if (!beeped0 && rem <= 0) { beeped0 = true; if (cfg.sound) { beep(440, .25); setTimeout(() => beep(440, .25), 320); setTimeout(() => beep(330, .5), 640); } try { navigator.vibrate && navigator.vibrate([300,150,300]); } catch(e){} }
+      const tl = turnLeft(), rl = reserveLeft();
+      if (cfg.sound && !beeped10 && tl <= 10000 && tl > 0) { beeped10 = true; beep(880, .1); }
+      if (!beeped0 && tl <= 0) { beeped0 = true; if (cfg.sound) beep(520, .2); }
+      if (!beepedR && rl <= 0) { beepedR = true; beeped0 = true; if (cfg.sound) { beep(440, .25); setTimeout(() => beep(440, .25), 320); setTimeout(() => beep(330, .5), 640); } try { navigator.vibrate && navigator.vibrate([300,150,300]); } catch(e){} }
       render();
     }
   }
@@ -338,7 +372,7 @@
   function showEnd() {
     show('end');
     const total = g.totals.reduce((a, b) => a + b, 0);
-    $('endSub').textContent = `${Math.min(g.turn, cfg.maxTurns)} tour(s) · durée de jeu ${fmtLong(total)}`;
+    $('endSub').textContent = `${g.turn} tour(s) · durée de jeu ${fmtLong(total)}`;
     $('endTable').innerHTML = cfg.players.map((p, i) =>
       `<tr><td><span class="dot" style="display:inline-block;vertical-align:-2px;margin-right:8px;background:${p.color}"></span>${p.name.replace(/</g,'&lt;')}</td>
        <td class="r">${fmtLong(g.totals[i])}${g.overs[i] > 1000 ? `<br><small style="color:var(--danger)">dépassement ${fmtLong(g.overs[i])}</small>` : ''}</td></tr>`).join('');
@@ -375,7 +409,7 @@
   $('pauseBtn').onclick = toggle;
   $('nextBtn').onclick = () => { unlockAudio(); nextTurn(); };
   $('undoBtn').onclick = undo;
-  $('plusBtn').onclick = () => { g.extra += 30000; if (remaining() > 0) beeped0 = false; if (remaining() > 10000) beeped10 = false; save(); render(); };
+  $('plusBtn').onclick = () => { g.extra += 30000; g.bank[g.idx] += 30000; if (turnLeft() > 0) beeped0 = false; if (turnLeft() > 10000) beeped10 = false; if (reserveLeft() > 0) beepedR = false; save(); render(); };
   $('endBtn').onclick = () => { if (confirm('Terminer la partie maintenant ?')) { g.totals[g.idx] += elapsed(); g.elapsed = 0; finish(); } };
   $('menuBtn').onclick = () => { pause(); renderSetup(); show('setup'); };
   $('againBtn').onclick = () => { newGame(); save(); showGame(); };
