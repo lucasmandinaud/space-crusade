@@ -32,6 +32,7 @@
   .prow .tag{font-size:11px;color:var(--muted);width:62px;flex:none;text-transform:uppercase;letter-spacing:.08em}
   input[type=text],input[type=number]{width:100%;background:#0e1118;border:1px solid var(--line);color:var(--text);
     border-radius:10px;padding:10px 12px;font-size:16px}
+  select{width:100%;background:#0e1118;border:1px solid var(--line);color:var(--text);border-radius:10px;padding:10px 12px;font-size:16px;-webkit-appearance:none;appearance:none}
   input[type=color]{width:36px;height:36px;border:none;background:none;padding:0;flex:none}
   .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
   label.f{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--muted)}
@@ -117,8 +118,14 @@
       <label class="f">Durée max de la partie (heures)<input type="number" id="hours" min="0.5" step="0.25" inputmode="decimal"></label>
       <div style="height:10px"></div>
       <div class="grid2">
-        <label class="f">Tour Marine conseillé (min)<input type="number" id="mMin" min="0.5" step="0.5" inputmode="decimal"></label>
-        <label class="f">Tour Alien conseillé (min)<input type="number" id="aMin" min="0.5" step="0.5" inputmode="decimal"></label>
+        <label class="f">Nombre de tours visé<input type="number" id="turns" min="1" max="28" step="1" inputmode="numeric"></label>
+        <label class="f">Poids de l'Alien<select id="aw">
+          <option value="1">× 1 (= Marine)</option>
+          <option value="1.25">× 1,25</option>
+          <option value="1.5">× 1,5 conseillé</option>
+          <option value="1.75">× 1,75</option>
+          <option value="2">× 2</option>
+        </select></label>
       </div>
       <div class="split" id="split"></div>
     </div>
@@ -195,7 +202,7 @@
       { name: 'Imperial Fists', color: '#e3b51c', role: 'marine' },
       { name: 'Alien',          color: '#7b3fbf', role: 'alien'  }
     ],
-    hours: 4, marineSec: 180, alienSec: 240,
+    hours: 4, turns: 12, alienWeight: 1.5,
     sound: true, wake: true
   };
 
@@ -228,41 +235,43 @@
       row.querySelector('[type=text]').oninput  = e => { p.name = e.target.value || (p.role === 'alien' ? 'Alien' : 'Marine ' + (i + 1)); save(); };
       f.appendChild(row);
     });
-    $('mMin').value = cfg.marineSec / 60;
-    $('aMin').value = cfg.alienSec / 60;
+    $('turns').value = cfg.turns;
+    $('aw').value = String(cfg.alienWeight);
     $('hours').value = cfg.hours;
     renderSplit();
     $('sound').checked = cfg.sound; $('wake').checked = cfg.wake;
     $('resumeBtn').classList.toggle('hidden', !(g && !g.finished));
   }
   function readSetup() {
-    cfg.marineSec = Math.max(10, Math.round((parseFloat($('mMin').value) || 3) * 60));
-    cfg.alienSec  = Math.max(10, Math.round((parseFloat($('aMin').value) || 4) * 60));
+    cfg.turns       = Math.min(28, Math.max(1, parseInt($('turns').value) || 12));
+    cfg.alienWeight = parseFloat($('aw').value) || 1.5;
     cfg.hours     = Math.max(0.25, parseFloat($('hours').value) || 4);
     cfg.sound = $('sound').checked; cfg.wake = $('wake').checked;
   }
-  ['hours','mMin','aMin','sound','wake'].forEach(id => $(id).addEventListener('change', () => { readSetup(); renderSplit(); save(); }));
-  ['hours','mMin','aMin'].forEach(id => $(id).addEventListener('input', () => { readSetup(); renderSplit(); }));
+  ['hours','turns','aw','sound','wake'].forEach(id => $(id).addEventListener('change', () => { readSetup(); renderSplit(); save(); }));
+  ['hours','turns'].forEach(id => $(id).addEventListener('input', () => { readSetup(); renderSplit(); }));
 
-  /* Répartition des 4 h : proportionnelle au temps de tour conseillé de chacun */
+  /* Répartition de la durée totale : chaque Marine pèse 1, l'Alien pèse « alienWeight » */
+  const weight = i => cfg.players[i].role === 'alien' ? cfg.alienWeight : 1;
   function shares() {
-    const pace = cfg.players.map((p, i) => base(i));
-    const round = pace.reduce((a, b) => a + b, 0);
+    const w = cfg.players.map((p, i) => weight(i));
+    const sum = w.reduce((a, b) => a + b, 0);
     const total = cfg.hours * 3600000;
-    return { banks: pace.map(x => Math.round(total * x / round)), rounds: total / round };
+    return { banks: w.map(x => Math.round(total * x / sum)) };
   }
   function renderSplit() {
-    const { banks, rounds } = shares();
-    $('split').innerHTML = `Réserve de chaque <b>Marine : ${fmtLong(banks[0])}</b> · <b>Alien : ${fmtLong(banks[3])}</b><br>
-      Au rythme conseillé, ça fait environ <b>${Math.floor(rounds)} tours</b>. Un tour plus court garde le temps en réserve, un tour plus long puise dedans.`;
+    const { banks } = shares(), n = cfg.turns;
+    $('split').innerHTML = `Temps par tour : <b>Marine ≈ ${fmtLong(banks[0] / n)}</b> · <b>Alien ≈ ${fmtLong(banks[3] / n)}</b><br>
+      Réserve totale : Marine ${fmtLong(banks[0])} · Alien ${fmtLong(banks[3])}.<br>
+      Le temps conseillé se recalcule à chaque tour : finir vite donne plus de temps aux tours suivants, déborder en retire.`;
   }
 
   /* ---------- logique de partie ---------- */
-  const base = i => (cfg.players[i].role === 'alien' ? cfg.alienSec : cfg.marineSec) * 1000;
+  const turnsLeft = () => Math.max(1, cfg.turns - g.turn + 1);
   const now = () => Date.now();
   const elapsed = () => g.elapsed + (g.running ? now() - g.startedAt : 0);
   const reserveLeft = () => g.bank[g.idx] - elapsed();              // temps total restant du joueur
-  const turnTarget = () => Math.min(base(g.idx) + g.extra, Math.max(0, g.bank[g.idx]));
+  const turnTarget = () => Math.max(0, Math.min(g.bank[g.idx] / turnsLeft() + g.extra, g.bank[g.idx]));
   const turnLeft = () => turnTarget() - elapsed();                   // temps conseillé restant pour ce tour
   const totalPlayed = () => g.totals.reduce((a, b) => a + b, 0) + elapsed();
   const sessionLeft = () => cfg.hours * 3600000 - totalPlayed();
@@ -323,7 +332,7 @@
     if (!g) return;
     const p = cfg.players[g.idx];
     document.documentElement.style.setProperty('--pc', p.color);
-    $('turnNum').textContent = g.turn;
+    $('turnNum').textContent = g.turn + ' / ' + cfg.turns;
     const sl = sessionLeft();
     $('left').textContent = sl > 0 ? 'reste ' + (sl >= 3600000 ? Math.floor(sl/3600000) + ' h ' + String(Math.floor(sl%3600000/60000)).padStart(2,'0') : Math.ceil(sl/60000) + ' min') : 'temps écoulé';
     $('left').className = 'left' + (sl <= 0 ? ' out' : sl < 15 * 60000 ? ' low' : '');
